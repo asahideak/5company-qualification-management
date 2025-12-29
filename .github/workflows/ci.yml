@@ -1,0 +1,113 @@
+name: 品質チェック CI/CD
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  frontend-quality-check:
+    name: フロントエンド品質チェック
+    runs-on: ubuntu-latest
+    if: contains(github.event.head_commit.message, 'frontend') || contains(github.event.head_commit.message, 'React') || contains(github.event.head_commit.message, 'TypeScript')
+
+    steps:
+      - name: リポジトリチェックアウト
+        uses: actions/checkout@v4
+
+      - name: Node.js 18セットアップ
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: 依存関係インストール
+        run: npm ci
+
+      - name: ビルドチェック
+        run: npm run build
+
+      - name: TypeScript型チェック
+        run: npx tsc --noEmit
+
+      - name: ESLint（複雑度チェック含む）
+        run: npm run lint
+
+      - name: テスト実行
+        run: npm test
+
+  backend-quality-check:
+    name: バックエンド品質チェック
+    runs-on: ubuntu-latest
+    if: contains(github.event.head_commit.message, 'backend') || contains(github.event.head_commit.message, 'Python') || contains(github.event.head_commit.message, 'FastAPI')
+
+    steps:
+      - name: リポジトリチェックアウト
+        uses: actions/checkout@v4
+
+      - name: Python 3.12セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 依存関係インストール
+        run: |
+          pip install -r backend/requirements.txt
+          pip install flake8 mypy pytest pytest-cov black isort
+
+      - name: 構文チェック
+        run: python -m compileall -q backend/src/
+
+      - name: 型チェック（mypy）
+        run: mypy backend/src/ --ignore-missing-imports
+
+      - name: Lint（複雑度10以下、行長120文字）
+        run: flake8 backend/src --max-complexity=10 --max-line-length=120
+
+      - name: コードフォーマットチェック
+        run: black --check --line-length=120 backend/src/
+
+      - name: importソート確認
+        run: isort --check-only --profile=black --line-length=120 backend/src/
+
+      - name: テスト実行（カバレッジ付き）
+        run: pytest backend/tests/ --cov=backend/src/ --cov-branch --cov-report=html --cov-report=term-missing
+
+      - name: カバレッジレポートアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: htmlcov/
+
+  security-check:
+    name: セキュリティチェック
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: リポジトリチェックアウト
+        uses: actions/checkout@v4
+
+      - name: 機密情報スキャン
+        run: |
+          # .env系ファイルの誤コミット確認
+          if find . -name ".env*" -not -path "./node_modules/*" -not -path "./.git/*" | grep -q .; then
+            echo "❌ 機密情報ファイル（.env*）が検出されました"
+            find . -name ".env*" -not -path "./node_modules/*" -not -path "./.git/*"
+            exit 1
+          fi
+
+          # APIキーパターンの検出
+          if grep -r -i "api[_-]key\|secret[_-]key\|password" --exclude-dir=node_modules --exclude-dir=.git .; then
+            echo "⚠️ 機密情報の可能性がある文字列が検出されました"
+          fi
+
+      - name: 依存関係脆弱性チェック（Node.js）
+        if: hashFiles('**/package-lock.json') != ''
+        run: npm audit --audit-level=moderate
+
+      - name: 依存関係脆弱性チェック（Python）
+        if: hashFiles('**/requirements.txt') != ''
+        run: |
+          pip install safety
+          safety check -r backend/requirements.txt
