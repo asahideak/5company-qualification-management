@@ -1,0 +1,102 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 社員テーブル
+model Employee {
+  employee_id   String          @id @unique @map("employee_id") // 社員番号（一意）
+  name          String          @map("name")                   // 氏名
+  company       String          @map("company")                // 所属会社
+  department    String          @map("department")             // 部署
+  email         String?         @map("email")                  // メールアドレス（任意）
+  is_admin      Boolean         @default(false) @map("is_admin") // 管理者フラグ
+
+  // メタ情報
+  token_version Int             @default(1) @map("token_version") // リフレッシュトークンバージョン
+  last_login    DateTime?       @map("last_login")             // 最終ログイン日時
+  created_at    DateTime        @default(now()) @map("created_at")
+  updated_at    DateTime        @updatedAt @map("updated_at")
+
+  // リレーション
+  qualifications Qualification[]
+
+  @@map("employees")
+}
+
+// 資格テーブル
+model Qualification {
+  id                  String              @id @default(cuid()) @map("id")
+  name                String              @map("name")                    // 資格名
+  category            String              @map("category")                // 資格カテゴリ
+  obtained_date       DateTime            @map("obtained_date")           // 取得日
+  expiry_date         DateTime?           @map("expiry_date")             // 有効期限
+  certificate_number  String?             @map("certificate_number")     // 証明書番号
+
+  // 外部キー
+  employee_id         String              @map("employee_id")
+  qualification_master_id String?         @map("qualification_master_id")
+
+  // メタ情報
+  created_at          DateTime            @default(now()) @map("created_at")
+  updated_at          DateTime            @updatedAt @map("updated_at")
+
+  // リレーション
+  employee            Employee            @relation(fields: [employee_id], references: [employee_id], onDelete: Cascade)
+  qualification_master QualificationMaster? @relation(fields: [qualification_master_id], references: [id])
+
+  @@map("qualifications")
+}
+
+// 資格マスターテーブル
+model QualificationMaster {
+  id                      String          @id @default(cuid()) @map("id")
+  name                    String          @unique @map("name")               // 資格名
+  category                String          @map("category")                   // カテゴリ
+  validity_period_months  Int?            @map("validity_period_months")    // 有効期限（月数）
+  issuing_organization    String          @map("issuing_organization")       // 発行機関
+  description             String?         @map("description")                // 資格説明
+
+  // メタ情報
+  is_active               Boolean         @default(true) @map("is_active")   // アクティブフラグ
+  created_at              DateTime        @default(now()) @map("created_at")
+  updated_at              DateTime        @updatedAt @map("updated_at")
+
+  // リレーション
+  qualifications          Qualification[]
+
+  @@map("qualification_masters")
+}
+
+// 会社マスターテーブル
+model Company {
+  id          String   @id @default(cuid()) @map("id")
+  name        String   @unique @map("name")                   // 会社名
+  code        String   @unique @map("code")                   // 会社コード
+  is_active   Boolean  @default(true) @map("is_active")      // アクティブフラグ
+  created_at  DateTime @default(now()) @map("created_at")
+  updated_at  DateTime @updatedAt @map("updated_at")
+
+  @@map("companies")
+}
+
+// ブルーランプ検索ログテーブル（統計・デバッグ用）
+model BlueLampSearchLog {
+  id            String   @id @default(cuid()) @map("id")
+  employee_id   String   @map("employee_id")                  // 検索実行者
+  search_query  String   @map("search_query")                 // 検索クエリ
+  results_count Int      @map("results_count")                // 検索結果数
+  response_time Int      @map("response_time")                // レスポンス時間（ms）
+  fallback_used Boolean  @default(false) @map("fallback_used") // フォールバック使用フラグ
+  error_message String?  @map("error_message")                // エラーメッセージ
+  searched_at   DateTime @default(now()) @map("searched_at")
+
+  @@map("bluelamp_search_logs")
+}
